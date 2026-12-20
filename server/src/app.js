@@ -73,6 +73,8 @@ async function propertyView(store, property) {
 function createApp({ store, options }) {
   const app = express();
   const writeLedger = (event) => record(store, event, options);
+  const twoOrg = options.fabricMode === 'fabric' && process.env.FABRIC_PROFILE === 'two-org';
+  const workflow = require('./services/fabricWorkflow')(store, options, writeLedger);
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 20, fieldSize: 64 * 1024 },
@@ -106,6 +108,7 @@ function createApp({ store, options }) {
   });
   const allowedOrigins = options.corsOrigins || [];
   app.use(cors({
+    exposedHeaders: ["X-Fabric-Tx-Id"],
     origin(origin, callback) {
       if (!origin || allowedOrigins.includes(origin) || (!allowedOrigins.length && process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
         return callback(null, true);
@@ -321,8 +324,7 @@ function createApp({ store, options }) {
       res.json({ property: await propertyView(store, property) });
     } catch (error) { next(error); }
   });
-  app.post('/api/properties', authenticate(options.jwtSecret), allow(...roles.propertyWriter), upload.single('document'), async (req, res, next) => {
-    try {
+  app.post('/api/properties', authenticate(options.jwtSecret), allow(...roles.propertyWriter), upload.single('document'), workflow(async (req, res, store, writeLedger, trackFile) => {
       const currentUser = await store.findUser(req.auth.sub);
       if (!currentUser) throw new AppError('The authenticated account no longer exists.', 401, 'ACCOUNT_NOT_FOUND');
       const parcelNumber = required(req.body.parcelNumber, 'Parcel number');
@@ -374,18 +376,17 @@ function createApp({ store, options }) {
           item.ownerId !== currentUser.id
         )
       });
-      const property = await store.createProperty({ parcelNumber, title, address, areaSqm, landType, ownerId: currentUser.id, ownerName: currentUser.name, createdBy: currentUser.id, status: duplicateParcel ? 'PENDING' : (['authority', 'admin'].includes(req.auth.role) && req.body.status === 'APPROVED' ? 'APPROVED' : 'PENDING'), fraudRisk: risk, recordOrigin: 'USER_SUBMITTED_UNVERIFIED', claimantVerificationStatus: 'NOT_VERIFIED', legalTitleStatus: 'NOT_VERIFIED_BY_STATUTORY_REGISTRY', authorityReviewScope: 'WORKFLOW_REVIEW_ONLY', stateCode: state.code, stateName: state.name, districtName, districtSourceLgdCode: district?.sourceDistrictLgdCode || districtSourceLgdCode, subDistrictName: subDistrict?.subDistrictName || subDistrictName, subDistrictSourceLgdCode: subDistrict?.sourceSubDistrictLgdCode || subDistrictSourceLgdCode, adminBoundaryVerification, adminBoundarySource: 'Survey of India ABDB' });
+      const property = await store.createProperty({ parcelNumber, title, address, areaSqm, landType, ownerId: currentUser.id, ownerName: currentUser.name, createdBy: currentUser.id, status: twoOrg || duplicateParcel ? 'PENDING' : (['authority', 'admin'].includes(req.auth.role) && req.body.status === 'APPROVED' ? 'APPROVED' : 'PENDING'), fraudRisk: risk, recordOrigin: 'USER_SUBMITTED_UNVERIFIED', claimantVerificationStatus: 'NOT_VERIFIED', legalTitleStatus: 'NOT_VERIFIED_BY_STATUTORY_REGISTRY', authorityReviewScope: 'WORKFLOW_REVIEW_ONLY', stateCode: state.code, stateName: state.name, districtName, districtSourceLgdCode: district?.sourceDistrictLgdCode || districtSourceLgdCode, subDistrictName: subDistrict?.subDistrictName || subDistrictName, subDistrictSourceLgdCode: subDistrict?.sourceSubDistrictLgdCode || subDistrictSourceLgdCode, adminBoundaryVerification, adminBoundarySource: 'Survey of India ABDB' });
       if (req.file) {
         const metadata = uploadMetadata || documentMetadata(req.file); metadata.storageKey = `${Date.now()}-${crypto.randomUUID()}-${metadata.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
         fs.writeFileSync(path.join(options.uploadDir, metadata.storageKey), req.file.buffer, { mode: 0o600, flag: 'wx' });
+        trackFile(path.join(options.uploadDir, metadata.storageKey));
         document = await store.createDocument({ ...metadata, propertyId: property.id, uploadedBy: currentUser.id, validationStatus: validation.decision, validation });
       }
       await writeLedger({ entityType: 'PROPERTY', entityId: property.id, action: 'PROPERTY_REGISTERED', actorId: currentUser.id, payload: { parcelNumber: property.parcelNumber, stateCode: property.stateCode, stateName: property.stateName, districtName: property.districtName, districtSourceLgdCode: property.districtSourceLgdCode, subDistrictName: property.subDistrictName, subDistrictSourceLgdCode: property.subDistrictSourceLgdCode, adminBoundaryVerification: property.adminBoundaryVerification, recordOrigin: property.recordOrigin, claimantVerificationStatus: property.claimantVerificationStatus, titleStatus: property.legalTitleStatus, ownerId: property.ownerId, claimantId: property.ownerId, claimantName: property.ownerName, landType: property.landType, areaSqm: property.areaSqm, status: property.status, documentHash: document?.sha256 || null, storageKey: document?.storageKey || null, documentValidation: document?.validation || null, fraudRisk: property.fraudRisk || null } });
       res.status(201).json({ property: await propertyView(store, property), message: adminBoundaryVerification === 'MATCHED_TO_ABDB' ? 'Claim submitted. Administrative location matched to the ABDB reference; claimant identity and legal title remain unverified.' : 'Claim submitted. The State/District location could not be fully matched to ABDB and requires manual authority review.' });
-    } catch (error) { next(error); }
-  });
-  app.post('/api/properties/:id/documents', authenticate(options.jwtSecret), allow(...roles.propertyWriter), upload.single('document'), async (req, res, next) => {
-    try {
+  }));
+  app.post('/api/properties/:id/documents', authenticate(options.jwtSecret), allow(...roles.propertyWriter), upload.single('document'), workflow(async (req, res, store, writeLedger, trackFile) => {
       if (!req.file) throw new AppError('A document file is required.');
       checkDocumentSignature(req.file);
       const property = await store.getProperty(req.params.id);
@@ -395,11 +396,11 @@ function createApp({ store, options }) {
       if (validation.decision === 'REVIEW' && validation.checks.parcelMismatch) throw new AppError('Document validation requires authority review because the extracted parcel identifier conflicts with the property record.', 422, 'DOCUMENT_VALIDATION_FAILED');
       const metadata = documentMetadata(req.file); metadata.storageKey = `${Date.now()}-${crypto.randomUUID()}-${metadata.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
       fs.writeFileSync(path.join(options.uploadDir, metadata.storageKey), req.file.buffer, { mode: 0o600, flag: 'wx' });
+        trackFile(path.join(options.uploadDir, metadata.storageKey));
       const document = await store.createDocument({ ...metadata, propertyId: property.id, uploadedBy: req.auth.sub, validationStatus: validation.decision, validation });
       await writeLedger({ entityType: 'DOCUMENT', entityId: document.id, action: 'DOCUMENT_VALIDATED_AND_HASHED', actorId: req.auth.sub, payload: { propertyId: property.id, sha256: document.sha256, storageKey: document.storageKey, validationStatus: validation.decision, semanticScore: validation.semanticScore, entities: validation.entities, checks: validation.checks } });
       res.status(201).json({ document });
-    } catch (error) { next(error); }
-  });
+  }));
   app.get('/api/properties/:id/history', authenticate(options.jwtSecret), async (req, res, next) => {
     try {
       const property = await store.getProperty(req.params.id);
@@ -411,8 +412,7 @@ function createApp({ store, options }) {
       res.json({ property: await propertyView(store, property), history: [...events, ...transferEvents].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp)) });
     } catch (error) { next(error); }
   });
-  app.post('/api/properties/:id/review', authenticate(options.jwtSecret), allow(...roles.authority), async (req, res, next) => {
-    try {
+  app.post('/api/properties/:id/review', authenticate(options.jwtSecret), allow(...roles.authority), workflow(async (req, res, store, writeLedger, trackFile) => {
       const property = await store.getProperty(req.params.id);
       if (!property) throw new AppError('Property not found.', 404, 'NOT_FOUND');
       if (property.status !== 'PENDING') throw new AppError('Only pending claims can receive an authority workflow decision.', 409, 'CLAIM_ALREADY_REVIEWED');
@@ -421,8 +421,7 @@ function createApp({ store, options }) {
       const updated = await store.updateProperty(property.id, { status: decision, approvedBy: req.auth.sub, rejectionReason: decision === 'REJECTED' ? (req.body.reason || 'Authority workflow review rejected.') : null, authorityReviewScope: 'WORKFLOW_REVIEW_ONLY', legalTitleStatus: 'NOT_VERIFIED_BY_STATUTORY_REGISTRY' });
       await writeLedger({ entityType: 'PROPERTY', entityId: property.id, action: `PROPERTY_${decision}`, actorId: req.auth.sub, payload: { previousStatus: property.status, decision, reason: req.body.reason || null } });
       res.json({ property: await propertyView(store, updated), message: decision === 'APPROVED' ? 'Application workflow review approved. This does not establish legal title or verify the original government land record.' : 'Application workflow review rejected.' });
-    } catch (error) { next(error); }
-  });
+  }));
   app.get('/api/documents/:id/download', authenticate(options.jwtSecret), async (req, res, next) => {
     try {
       const document = await store.getDocument(req.params.id); if (!document) throw new AppError('Document not found.', 404, 'NOT_FOUND');
@@ -440,8 +439,7 @@ function createApp({ store, options }) {
       res.json({ transfers: visible.map((transfer) => ({ ...transfer, property: properties.find((item) => item.id === transfer.propertyId), seller: publicUser(users.find((item) => item.id === transfer.sellerId)), buyer: publicUser(users.find((item) => item.id === transfer.buyerId)) })) });
     } catch (error) { next(error); }
   });
-  app.post('/api/transfers', authenticate(options.jwtSecret), allow('owner', 'seller'), async (req, res, next) => {
-    try {
+  app.post('/api/transfers', authenticate(options.jwtSecret), allow('owner', 'seller'), workflow(async (req, res, store, writeLedger, trackFile) => {
       const property = await store.getProperty(required(req.body.propertyId, 'Property'));
       if (!property) throw new AppError('Property not found.', 404, 'NOT_FOUND');
       const proposalCheck = canProposeTransfer({ property, userId: req.auth.sub, transfers: await store.listTransfers() });
@@ -456,20 +454,16 @@ function createApp({ store, options }) {
       const transfer = await store.createTransfer({ propertyId: property.id, sellerId: req.auth.sub, buyerId: buyer.id, notes: (req.body.notes || '').trim(), fraudRisk: risk });
       await writeLedger({ entityType: 'TRANSFER', entityId: transfer.id, action: 'TRANSFER_PROPOSED', actorId: req.auth.sub, payload: { propertyId: property.id, sellerId: req.auth.sub, buyerId: buyer.id, buyerName: buyer.name, fraudRisk: risk } });
       res.status(201).json({ transfer, message: 'Transfer proposal sent to buyer.' });
-    } catch (error) { next(error); }
-  });
-  app.post('/api/transfers/:id/accept', authenticate(options.jwtSecret), async (req, res, next) => {
-    try {
+  }));
+  app.post('/api/transfers/:id/accept', authenticate(options.jwtSecret), workflow(async (req, res, store, writeLedger, trackFile) => {
       const transfer = await store.getTransfer(req.params.id); if (!transfer) throw new AppError('Transfer not found.', 404, 'NOT_FOUND');
       const acceptanceCheck = canAcceptTransfer({ transfer, userId: req.auth.sub });
       if (!acceptanceCheck.allowed) throw new AppError(`Transfer acceptance not permitted: ${acceptanceCheck.reason}.`, 409, acceptanceCheck.reason);
       const updated = await store.updateTransfer(transfer.id, { status: 'ACCEPTED', acceptedAt: new Date().toISOString() });
       await writeLedger({ entityType: 'TRANSFER', entityId: transfer.id, action: 'TRANSFER_ACCEPTED', actorId: req.auth.sub, payload: { propertyId: transfer.propertyId, buyerId: req.auth.sub } });
       res.json({ transfer: updated, message: 'Transfer accepted and queued for authority workflow review.' });
-    } catch (error) { next(error); }
-  });
-  app.post('/api/transfers/:id/finalize', authenticate(options.jwtSecret), allow(...roles.authority), async (req, res, next) => {
-    try {
+  }));
+  app.post('/api/transfers/:id/finalize', authenticate(options.jwtSecret), allow(...roles.authority), workflow(async (req, res, store, writeLedger, trackFile) => {
       const transfer = await store.getTransfer(req.params.id); if (!transfer) throw new AppError('Transfer not found.', 404, 'NOT_FOUND');
       const property = await store.getProperty(transfer.propertyId);
       const finalizationCheck = canFinalizeTransfer({ transfer, property });
@@ -480,12 +474,10 @@ function createApp({ store, options }) {
       const updatedProperty = await store.updateProperty(property.id, { ownerId: buyer.id, ownerName: buyer.name });
       const updatedTransfer = await store.updateTransfer(transfer.id, { status: 'FINALIZED', authorityId: req.auth.sub, finalizedAt });
       await writeLedger({ entityType: 'TRANSFER', entityId: transfer.id, action: 'TRANSFER_FINALIZED', actorId: req.auth.sub, payload: { propertyId: property.id, priorClaimantId: transfer.sellerId, newClaimantId: buyer.id, finalizedAt } });
-      await writeLedger({ entityType: 'PROPERTY', entityId: property.id, action: 'CLAIMANT_REFERENCE_UPDATED', actorId: req.auth.sub, payload: { transferId: transfer.id, priorClaimantId: transfer.sellerId, newClaimantId: buyer.id } });
+      if (!twoOrg) await writeLedger({ entityType: 'PROPERTY', entityId: property.id, action: 'CLAIMANT_REFERENCE_UPDATED', actorId: req.auth.sub, payload: { transferId: transfer.id, priorClaimantId: transfer.sellerId, newClaimantId: buyer.id } });
       res.json({ transfer: updatedTransfer, property: await propertyView(store, updatedProperty), message: 'The application workflow claimant reference was updated after authority review. This prototype does not perform a statutory land-title transfer.' });
-    } catch (error) { next(error); }
-  });
-  app.post('/api/transfers/:id/reject', authenticate(options.jwtSecret), async (req, res, next) => {
-    try {
+  }));
+  app.post('/api/transfers/:id/reject', authenticate(options.jwtSecret), workflow(async (req, res, store, writeLedger, trackFile) => {
       const transfer = await store.getTransfer(req.params.id); if (!transfer) throw new AppError('Transfer not found.', 404, 'NOT_FOUND');
       const allowed = roles.authority.includes(req.auth.role) || transfer.buyerId === String(req.auth.sub);
       if (!allowed) throw new AppError('You cannot reject this transfer.', 403, 'FORBIDDEN');
@@ -493,8 +485,7 @@ function createApp({ store, options }) {
       const updated = await store.updateTransfer(transfer.id, { status: 'REJECTED', rejectionReason: req.body.reason || 'Rejected by participant.' });
       await writeLedger({ entityType: 'TRANSFER', entityId: transfer.id, action: 'TRANSFER_REJECTED', actorId: req.auth.sub, payload: { reason: updated.rejectionReason } });
       res.json({ transfer: updated });
-    } catch (error) { next(error); }
-  });
+  }));
 
   app.get('/api/analytics/overview', authenticate(options.jwtSecret), allow(...roles.authority), async (req, res, next) => { try { res.json(await overview(store)); } catch (error) { next(error); } });
   app.get('/api/ledger/verify', authenticate(options.jwtSecret), allow(...roles.authority), async (req, res, next) => { try { res.json(await store.verifyLedger()); } catch (error) { next(error); } });

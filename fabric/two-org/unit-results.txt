@@ -1,0 +1,13 @@
+✔ duplicate parcel fingerprint is rejected (10.694602ms)
+✔ registration credentials cannot approve (1.037614ms)
+✔ buyer must match proposal (1.175774ms)
+✔ amendment invalidates accepted consent without changing owner (1.71023ms)
+✔ finalisation updates both records once (0.83882ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13228.3929

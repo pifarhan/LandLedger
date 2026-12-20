@@ -11,7 +11,7 @@ function config(overrides = {}) {
     jwtSecret: suppliedSecret || 'local-development-only-not-for-production',
     databaseMode: overrides.databaseMode || process.env.DATABASE_MODE || 'mock',
     postgresUrl: overrides.postgresUrl || process.env.POSTGRES_URL || '',
-    dataFile: overrides.dataFile || path.resolve(__dirname, '../data/ledger.json'),
+    dataFile: overrides.dataFile || process.env.FABRIC_DATA_FILE || path.resolve(__dirname, '../data/ledger.json'),
     uploadDir: overrides.uploadDir || process.env.UPLOAD_DIR || path.resolve(__dirname, '../uploads'),
     fabricMode: overrides.fabricMode || process.env.FABRIC_MODE || 'mock',
     corsOrigins: overrides.corsOrigins || (process.env.CORS_ORIGIN || '').split(',').map((value) => value.trim()).filter(Boolean)

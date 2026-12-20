@@ -1,0 +1,14 @@
+Committed chaincode definition for chaincode 'll' on channel 'land':
+Version: 1, Sequence: 1, Endorsement Plugin: escc, Validation Plugin: vscc, Approvals: [LMSP: true, RMSP: true]
+Final parcel and transfer commit: 8c3113cd1cc034188e36baf0c69fa606a1b5802db60bbc0da77cf4ea5ac1d3ba
+✔ enforces role authorization, hashes documents, and finalizes a validated transfer (1544.997956ms)
+Competing transfers, validation codes: [ 0, 11 ]
+✔ two endorsed finalisations on the same version yield one valid update and one MVCC conflict (756.81329ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2886.071625

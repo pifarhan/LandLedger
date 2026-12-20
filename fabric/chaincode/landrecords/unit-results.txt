@@ -1,0 +1,8 @@
+=== RUN   TestWrongSeller
+--- PASS: TestWrongSeller (0.00s)
+=== RUN   TestBuyerAndRole
+--- PASS: TestBuyerAndRole (0.00s)
+=== RUN   TestFinaliseOnce
+--- PASS: TestFinaliseOnce (0.00s)
+PASS
+ok  	landrecords	0.023s

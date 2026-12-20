@@ -1,32 +1,31 @@
-# LandLedger v18 — Test Report
+# LandLedger V19 | Validation report, revision 2
 
-Build date: 14 November 2026
+The test profile uses Linux x86-64, Node.js 24, a disposable PostgreSQL cluster, Fabric 2.5.12, channel land and JavaScript chaincode ll. The sandbox peer used a loopback-only local IP discovery adjustment. The normal installer verifies the standard release checksum. This test environment does not establish Windows or WSL2 compatibility.
 
-## Results
+| Check | Result | Evidence |
+|---|---|---|
+| Backend | 49 of 49 passed | [Test output](server/test-results-v19.txt) |
+| JavaScript chaincode | 5 of 5 passed | [Unit output](fabric/two-org/unit-results.txt) |
+| Separate legacy Go template | 3 of 3 passed | [Go output](fabric/chaincode/landrecords/unit-results.txt) |
+| Frontend production build | Passed | [Build output](client/build-results.txt) |
+| PostgreSQL plus Fabric | 2 of 2 passed | [Re-run](fabric/two-org/integration-r2.txt) |
+| Chromium parcel transfer | Five distinct transaction receipts | [Original browser evidence](fabric/two-org/postgres-results.txt) |
 
-| Test/control | Result | Scope |
-|---|---:|---|
-| Dependency-free backend test suites | 45 passed / 0 failed | Core, data-integrity, DILRMP sync, acquisition enrichment, Fabric privacy, RBIH, government data, IPR, workflow |
-| JSX transpile | 0 diagnostics | React entry file syntax/transpile, not full Vite bundle |
-| Backend/research JS syntax checks | Passed | Syntax only |
-| Fabric shell scripts | Passed `bash -n` | Script syntax only |
-| Official data verifier | PASS | 36 State/UT rows, ABDB coverage, LACRRIS snapshot, 58 notices, 2 detailed awards, empty owner evidence, blank ledger, 41 checksums, ABDB archive SHA-256 |
-| Static security audit | 14/14 source checks | Not penetration test |
-| Secondary security verification | 10/10 checks | Automated source patterns, not certification |
-| Controlled workflow evaluation | 10/10 deterministic cases | Policy test cases, not real transactions |
-| ML self-test | Passed | 600 synthetic records; not research evidence or real-world validation |
-| Real-government ML gate | BLOCKED as expected | No authorised labelled dataset supplied |
+## Interpretation
 
-## Environment-blocked checks
+The API test uploaded a document after buyer acceptance. The old request returned HTTP 409 without changing the claimant. Rejection and renewed consent allowed completion. The competing-transfer test bypassed API serialisation and submitted separately endorsed updates on the same parcel version. One validated (0). The other failed the read-version check (11). Neither test estimates a production failure rate.
 
-- `server/test/api.integration.test.js` could not start because `bcryptjs` is declared in `server/package.json` but dependencies are not installed in this workspace. Network/DNS is unavailable to install dependencies. This is an environment/dependency block, not a passing API integration result.
-- Full npm/Vite production build was not run because application dependencies are not installed.
-- Docker daemon is unavailable; Fabric test-network could not be deployed.
-- Go chaincode test/build attempted but dependency download from `proxy.golang.org` failed due unavailable network/DNS. The chaincode was run through `gofmt` and static source checks only.
-- No live RBIH credentials/onboarding or IPR API key were provided; live data retrieval was not tested.
+The first Chromium run registered WB-19-19 and transferred it to Buyer. Blocks 23 through 27 belong only to that run. The PostgreSQL claimant reference matched the on-chain owner. The final parcel and transfer transaction IDs matched. A new run should produce new IDs.
 
-## Data truth and scope
+## Repeat from the project root
 
-The official-data verifier checks schema, row counts, reconciliations and file checksums. It does not independently certify land-title truth, individual identities, payment, possession, legal effect, provider-reported third-party coverage or live API responses.
+After the dependencies in [V19.md](V19.md) are installed, run each command separately. Keep the interactive demo stopped.
 
-The synthetic ML result is marked `SYNTHETIC_TEST_ONLY`; the real-government model gate stays false. The two Delhi award extracts are human-reviewed public-source acquisition documents, not owner/title certificates or complete nationwide acquisition coverage.
+    npm test
+    npm run build
+    node --test fabric/two-org/chain.test.js
+    (cd fabric/chaincode/landrecords && go test -v ./...)
+    bash fabric/two-org/run.sh --pg-test
+    bash rehearse.sh
+
+The Go tests use a mock stub and require Go 1.21 or newer. The rehearsal requires Python Playwright with Chromium. Do not combine the contract counts with the 49 backend tests. No production deployment, independent institutional control, live RBIH/IPR query, real fraud model accuracy or verified legal ownership is claimed.

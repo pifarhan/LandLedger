@@ -75,6 +75,28 @@ async function connectFabric(clientRole = 'application') {
 
 async function submit(transaction, args = [], clientRole = 'application') {
   const { contract } = await connectFabric(clientRole);
+  if (env('FABRIC_PROFILE') === 'two-org') {
+    const proposal = contract.newProposal(transaction, {
+      arguments: args.map(v => String(v ?? '')), endorsingOrganizations: ['RMSP', 'LMSP']
+    });
+    const endorsed = await proposal.endorse().catch(error => {
+      const reasons = (error.details || []).map(d => d.message).join(' ');
+      if (/stale consent|seller changed|duplicate parcel|invalid transfer state|closed transfer/.test(reasons)) {
+        throw new (require('../errors').AppError)('Parcel or transfer conflict. Reject stale requests and propose again.', 409, 'FABRIC_CONFLICT');
+      }
+      throw error;
+    });
+    let status;
+    try { status = await (await endorsed.submit()).getStatus(); }
+    catch {
+      const error = new (require('../errors').AppError)('Commit outcome unknown. Reconcile before retrying.',409,'FABRIC_UNCERTAIN');
+      error.txId = proposal.getTransactionId();
+      throw error;
+    }
+    if (!status.successful) throw new (require('../errors').AppError)(
+      'Fabric validation failed. Refresh the record.', 409, 'FABRIC_INVALID_' + status.code);
+    return { txId: status.transactionId, block: String(status.blockNumber), code: status.code };
+  }
   const tx = await contract.submitTransaction(transaction, ...args.map((value) => String(value ?? '')));
   const text = Buffer.from(tx).toString('utf8');
   return text ? JSON.parse(text) : null;
@@ -89,6 +111,12 @@ async function evaluate(transaction, args = [], clientRole = 'application') {
 
 async function status() {
   const application = await connectFabric('application');
+  if (env('FABRIC_PROFILE') === 'two-org') {
+    await evaluate('Health');
+    const authority = await connectFabric('authority');
+    return { mode:'fabric', connected:true, mspId:application.mspId, authorityMspId:authority.mspId,
+      channel:application.channelName, chaincode:application.chaincodeName, endorsers:['RMSP','LMSP'] };
+  }
   let authorityConfigured = false;
   try {
     await connectFabric('authority');

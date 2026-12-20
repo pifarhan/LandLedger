@@ -1,0 +1,12 @@
+Final parcel and transfer commit: 9af1555a45985c945d7957eed03a7bbd2a707d1b0cd8ba61e74d26a5a1bf8da0
+✔ enforces role authorization, hashes documents, and finalizes a validated transfer (8212.82641ms)
+Competing transfers, validation codes: [ 0, 11 ]
+✔ two endorsed finalisations on the same version yield one valid update and one MVCC conflict (2462.044775ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13365.478959

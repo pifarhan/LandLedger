@@ -31,6 +31,13 @@ async function fabricRecord(event) {
     case 'PROPERTY_REGISTERED':
       const claimantId = p.claimantId || p.ownerId || '';
       const parcelContext = [p.stateCode || '', p.districtSourceLgdCode || '', p.subDistrictSourceLgdCode || '', p.parcelNumber || ''].join('|');
+      if (process.env.FABRIC_PROFILE === 'two-org') {
+        const location = [p.stateCode, p.districtSourceLgdCode || p.districtName,
+          p.subDistrictSourceLgdCode || p.subDistrictName, p.parcelNumber]
+          .map(v => String(v || '').trim().toUpperCase());
+        return fabricSubmit('CreateProperty', [event.entityId, fabricReference(JSON.stringify(location), 'parcel'),
+          '', '', fabricReference(claimantId, 'claimant'), '', p.documentHash || ''], 'application');
+      }
       return fabricSubmit('CreateProperty', [
         event.entityId,
         fabricReference(parcelContext, 'state/district/sub-district/parcel identifier'),
@@ -44,6 +51,8 @@ async function fabricRecord(event) {
         p.titleStatus || 'NOT_VERIFIED_BY_STATUTORY_REGISTRY',
         p.adminBoundaryVerification || 'NOT_MATCHED'
       ], 'application');
+    case 'DOCUMENT_VALIDATED_AND_HASHED':
+      return fabricSubmit('AmendProperty', [p.propertyId, p.sha256], 'application');
     case 'PROPERTY_APPROVED':
       return fabricSubmit('ApproveProperty', [event.entityId], 'authority');
     case 'PROPERTY_REJECTED':

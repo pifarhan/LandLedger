@@ -1,0 +1,25 @@
+Final parcel and transfer commit: 17f6913b39a0ee415a1080484c3c5545cead8acddd577e868c6bf1f308b92b8c
+✔ enforces role authorization, hashes documents, and finalizes a validated transfer (1724.003454ms)
+Competing transfers, validation codes: [ 0, 11 ]
+✔ two endorsed finalisations on the same version yield one valid update and one MVCC conflict (821.410054ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2994.820887
+201 http://localhost:5000/api/properties f586c201efe7fda5a2f8fe37eb91c55205b624b5002bb03d1e6288183adaa924
+200 http://localhost:5000/api/properties/2/review a2dcedc1ff8b54eff7e0a79a95e33b3c14b9eac35ee9bd7336e7488de97a332b
+201 http://localhost:5000/api/transfers 1e5390f2bc0e646e2fb538c19e709b124ef89eb4ec6bdfe4843c8861a559b6ba
+200 http://localhost:5000/api/transfers/3/accept ee3c790875bffee4a7f2c26240c56fe1a6cea732fdc3c54f9b5ac98b6116cf28
+200 http://localhost:5000/api/transfers/3/finalize d735c6bfe95e105c6003533a1553781f9c566c515aec0ce81e31dd431deb5489
+{ owner_id: '3', owner_name: 'Buyer', parcel_number: 'WB-19-19' } d735c6bfe95e105c6003533a1553781f9c566c515aec0ce81e31dd431deb5489 d735c6bfe95e105c6003533a1553781f9c566c515aec0ce81e31dd431deb5489 true
+[
+  { action: 'TRANSFER_FINALIZED', block: '27' },
+  { action: 'TRANSFER_ACCEPTED', block: '26' },
+  { action: 'TRANSFER_PROPOSED', block: '25' },
+  { action: 'PROPERTY_APPROVED', block: '24' },
+  { action: 'PROPERTY_REGISTERED', block: '23' }
+]

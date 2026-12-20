@@ -8,7 +8,9 @@ const root = path.resolve(__dirname, '../..');
 const registry = JSON.parse(fs.readFileSync(path.join(root, 'server/data/official-state-ut-registry.json'), 'utf8'));
 const clr = JSON.parse(fs.readFileSync(path.join(root, 'server/data/dilrmp_state_level_current.json'), 'utf8'));
 const abdb = JSON.parse(fs.readFileSync(path.join(root, 'server/data/abdb/abdb-hierarchy.json'), 'utf8'));
-const ledger = JSON.parse(fs.readFileSync(path.join(root, 'server/data/ledger.json'), 'utf8'));
+const ledgerFile = path.join(root, 'server/data/ledger.json');
+const ledger = fs.existsSync(ledgerFile) ? JSON.parse(fs.readFileSync(ledgerFile, 'utf8'))
+  : new (require('../src/store/mockStore').MockStore)(ledgerFile).data;
 
 test('DILRMP current aggregate includes 36 unique State/UT rows', () => {
   assert.equal(registry.states.length, 36);

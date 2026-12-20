@@ -51,9 +51,9 @@ class PostgresStore {
     const row = (await this.pool.query(`UPDATE transfers SET ${sets.join(', ')}, updated_at=NOW() WHERE id=$${values.length + 1} RETURNING *`, [...values, id])).rows[0]; return mapTransfer(row);
   }
   async appendEvent({ entityType, entityId, action, actorId, payload }) {
-    const client = await this.pool.connect();
+    const client = this.transactionClient || await this.pool.connect();
     try {
-      await client.query('BEGIN');
+      if (!this.transactionClient) await client.query('BEGIN');
       // A transaction-scoped advisory lock prevents concurrent writers from forking
       // the chain when they read the same last block at nearly the same time.
       await client.query('SELECT pg_advisory_xact_lock($1)', [73190421]);
@@ -66,13 +66,13 @@ class PostgresStore {
         'INSERT INTO ledger_events (entity_type,entity_id,action,actor_id,timestamp,payload,payload_hash,previous_hash,block_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
         [entityType, entityId, action, actorId, timestamp, payload || {}, payloadHash, previousHash, blockHash]
       )).rows[0];
-      await client.query('COMMIT');
+      if (!this.transactionClient) await client.query('COMMIT');
       return mapEvent(row);
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
+      if (!this.transactionClient) await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally {
-      client.release();
+      if (!this.transactionClient) client.release();
     }
   }
   async eventsFor(entityType, entityId) { return (await this.pool.query('SELECT * FROM ledger_events WHERE entity_type=$1 AND entity_id=$2 ORDER BY id', [entityType, entityId])).rows.map(mapEvent); }

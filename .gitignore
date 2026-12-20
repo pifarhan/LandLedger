@@ -24,3 +24,12 @@ research/trained-model/
 .DS_Store
 # Large research datasets
 /server/data/abdb/raw/*.rar
+
+/fabric/two-org/run.*/
+/fabric/two-org/last
+/fabric/two-org/bin
+/fabric/two-org/config
+/fabric/two-org/builders
+/fabric/two-org/*.tgz
+/fabric/two-org/node_modules
+/client/dist/
